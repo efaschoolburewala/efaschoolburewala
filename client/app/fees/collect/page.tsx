@@ -1192,7 +1192,7 @@ export default function CollectFeePage() {
         const schoolAddress = school.school_address || '83/M Madina Colony Vehari';
 
         const logoImgHtml = logoUrl
-            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:100%;height:100%;object-fit:contain;border-radius:1.5mm;display:block;" />`
+            ? `<img src="${escStr(logoUrl)}" alt="Logo" style="width:16mm;height:16mm;max-width:100%;max-height:100%;object-fit:contain;display:block;" />`
             : '';
 
         const html = `<!DOCTYPE html>
@@ -1201,13 +1201,11 @@ export default function CollectFeePage() {
 <meta charset="UTF-8">
 <title>Fee Receipt</title>
 <style>
-  @page { margin: 0; size: auto; }
-  html, body {
-    margin: 0; padding: 0; width: 72mm; box-sizing: border-box;
-    font-family: 'Times New Roman', Times, serif; color: #000; background: #fff;
-  }
+  @page { size: 72mm auto; margin: 0; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; width: 66mm; max-width: 66mm; font-family: 'Times New Roman', Times, serif; color: #000; background: #fff; }
   .voucher {
-    width: 100%; padding: 3mm; display: flex; flex-direction: column; box-sizing: border-box;
+    width: 100%; padding: 3mm 2.2mm; display: flex; flex-direction: column; box-sizing: border-box;
     border: 2px solid #000; border-radius: 4mm; position: relative; background: #fff;
   }
   .voucher::before {
@@ -1215,10 +1213,8 @@ export default function CollectFeePage() {
   }
 
   .header { display: flex; align-items: center; gap: 2mm; margin-bottom: 2mm; }
-  .logo-box {
-    width: 16mm; height: 16mm; border: none; background: transparent;
-    flex-shrink: 0; display: flex; align-items: center; justify-content: center; overflow: hidden;
-  }
+  .logo-box { width: 16mm; height: 16mm; flex-shrink: 0; display: flex; align-items: center; justify-content: center; }
+  .logo-box.empty { border: 1.2px solid #000; border-radius: 2mm; }
   .school-name { font-size: 11pt; font-weight: bold; line-height: 1.25; text-transform: uppercase; color: #000; }
 
   .address-block { text-align: center; font-size: 8pt; margin-bottom: 1mm; line-height: 1.3; color: #000; }
@@ -1254,20 +1250,51 @@ export default function CollectFeePage() {
   .thank-you { text-align: center; font-size: 9.5pt; font-weight: bold; margin-top: 3mm; margin-bottom: 2mm; color: #000; }
   .spacer { flex-grow: 1; }
 
+<<<<<<< HEAD
+=======
+  .dev-branding {
+    margin-top: 2.5mm;
+    padding-top: 1.8mm;
+    border-top: 0.8px dashed #000;
+    text-align: center;
+    font-size: 5.7pt;
+    line-height: 1.35;
+    letter-spacing: 0;
+  }
+  .dev-branding .dev-title {
+    margin: 0 0 0.5mm 0;
+    font-weight: normal;
+  }
+  .dev-branding .dev-title strong {
+    font-weight: bold;
+    letter-spacing: 0.15px;
+  }
+  .dev-branding .dev-contact {
+    margin: 0;
+    font-size: 5.3pt;
+    letter-spacing: 0;
+  }
+
+  .no-print { margin-top: 4mm; text-align: center; padding-bottom: 6mm; }
+>>>>>>> 3cb1831 (fix(fees): prevent thermal receipt logo clipping and right-side border cutoff)
   .print-btn {
     display: block; width: 100%; margin-top: 4mm; padding: 8px; font-size: 10pt; font-weight: bold;
     background: #215E61; color: #fff; border: none; border-radius: 4px; cursor: pointer; text-align: center;
   }
   @media print {
+    @page { size: 72mm auto; margin: 0; }
+    html, body { width: 66mm !important; max-width: 66mm !important; margin: 0 !important; padding: 0 !important; background: #fff !important; }
+    .no-print { display: none !important; }
     .print-btn { display: none !important; }
-    body { width: 72mm !important; }
   }
 </style>
 </head>
 <body>
   <div class="voucher">
     <div class="header">
-      <div class="logo-box">${logoImgHtml}</div>
+      <div class="logo-box${logoUrl ? '' : ' empty'}">
+        ${logoImgHtml}
+      </div>
       <div class="school-name">${schoolNameFormatted}</div>
     </div>
     <div class="address-block">
