@@ -3,7 +3,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { notify } from '@/app/utils/notify';
 
-const API = process.env.NEXT_PUBLIC_API_URL || 'https://shaheenschool.onrender.com';
+const API = process.env.NEXT_PUBLIC_API_URL || 'https://efaschoolburewala.onrender.com';
 
 interface ExtraHeadDraft {
     head_id: number | null;
