@@ -7,14 +7,20 @@ import { ToastContainer, toast } from 'react-toastify';
 import 'react-toastify/dist/ReactToastify.css';
 import { useAuth } from '@/contexts/AuthContext';
 import { requestMobileNotificationPermissions, triggerNativeDeviceNotification, setupNativeNotificationActionListener } from '@/utils/nativeNotifications';
+import { installMobilePrint } from '@/utils/nativePrint';
 import { NotificationBell } from '@/components/notifications/NotificationBell';
 import { AnnouncementPopup } from '@/components/announcements/AnnouncementPopup';
 
-const API = process.env.NEXT_PUBLIC_API_URL || " https://efaschoolburewala.onrender.com";
+if (typeof window !== 'undefined') {
+  installMobilePrint();
+}
+
+const API = process.env.NEXT_PUBLIC_API_URL || "https://efaschoolburewala.onrender.com";
 
 function GlobalNotificationRunner({ user }: { user: any }) {
   const router = useRouter();
   const notifiedIdsRef = useRef<Set<number>>(new Set());
+  const isInitialPollRef = useRef(true);
 
   useEffect(() => {
     if (!user) return;
@@ -50,10 +56,19 @@ function GlobalNotificationRunner({ user }: { user: any }) {
         if (res.ok) {
           const data = await res.json();
           const list = data.notifications || [];
-          for (const n of list) {
-            if (!n.is_read && !notifiedIdsRef.current.has(n.id)) {
+          
+          if (isInitialPollRef.current) {
+            // Seed current unread IDs so we only alert for fresh incoming notices
+            for (const n of list) {
               notifiedIdsRef.current.add(n.id);
-              triggerNativeDeviceNotification(n.id, n.title, n.message, n.link);
+            }
+            isInitialPollRef.current = false;
+          } else {
+            for (const n of list) {
+              if (!n.is_read && !notifiedIdsRef.current.has(n.id)) {
+                notifiedIdsRef.current.add(n.id);
+                triggerNativeDeviceNotification(n.id, n.title, n.message, n.link);
+              }
             }
           }
         }
@@ -204,7 +219,7 @@ const NAV_GROUPS: NavGroup[] = [
       { label: 'Staff History', href: '/attendance/staff/history' },
       { label: 'QR Scan', href: '/attendance/scan' },
       { label: 'QR Settings', href: '/attendance/settings/qr' },
-      { label: 'Attendance Settings', href: '/attendance/settings' }
+      { label: 'Attendance Settings', href: '/attendance/settings/students' }
     ]
   },
   {
@@ -277,7 +292,6 @@ const NAV_PERMISSION_MAP: Record<string, string> = {
   '/attendance/staff/history': 'attendance.staff.history',
   '/attendance/scan': 'attendance.scan',
   '/attendance/settings': 'attendance.settings',
-  '/attendance/settings/staff': 'attendance.settings',
   '/attendance/settings/students': 'attendance.settings',
   '/attendance/settings/qr': 'attendance.settings',
   '/announcements': 'announcements.list',
@@ -746,18 +760,13 @@ const SidebarInner = memo(function SidebarInner({ user, isLoggedIn, logout, hasP
 
         {/* User zone */}
         {user && (
-          <div className="sl-user" style={{ position: 'relative' }}>
-            <Link href="/profile" title="View Personal Profile & Biometrics (پروفائل)"
-              style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', flexGrow: 1, minWidth: 0, overflow: 'hidden' }}>
-              <div className="sl-avatar" style={{ cursor: 'pointer' }}>{getInitials(user.full_name || 'U')}</div>
-              {expanded && (
-                <div className="sl-user-info" style={{ cursor: 'pointer' }}>
-                  <span className="sl-user-name text-truncate" title={user.full_name}>{user.full_name}</span>
-                  <span className="sl-user-role text-truncate">{user.role_name}</span>
-                </div>
-              )}
-            </Link>
-            <button onClick={() => logoutRef.current()} className="sl-logout" title="Sign Out" style={{ flexShrink: 0 }}>
+          <div className="sl-user">
+            <div className="sl-avatar">{getInitials(user.full_name || 'U')}</div>
+            <div className="sl-user-info">
+              <span className="sl-user-name">{user.full_name}</span>
+              <span className="sl-user-role">{user.role_name}</span>
+            </div>
+            <button onClick={() => logoutRef.current()} className="sl-logout" title="Sign Out">
               <i className="bi bi-box-arrow-right" />
             </button>
           </div>
