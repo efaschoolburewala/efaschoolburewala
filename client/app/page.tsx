@@ -4,6 +4,7 @@ import AdminDashboard      from '@/components/dashboards/AdminDashboard';
 import TeacherDashboard    from '@/components/dashboards/TeacherDashboard';
 import AccountantDashboard from '@/components/dashboards/AccountantDashboard';
 import StudentDashboard from '@/components/dashboards/StudentDashboard';
+import AttendanceDashboard from '@/components/dashboards/AttendanceDashboard';
 import GenericDashboard    from '@/components/dashboards/GenericDashboard';
 import { DashLoading }     from '@/components/dashboards/shared';
 
@@ -14,6 +15,7 @@ export default function Dashboard() {
 
   const roleLevel = user.role_level || 0;
   const name = user.full_name || user.username || 'User';
+  const roleLower = (user.role_name || '').trim().toLowerCase();
 
   const roleName = (user.role_name || '').toLowerCase();
   const username = (user.username || '').toUpperCase();
@@ -32,12 +34,16 @@ export default function Dashboard() {
   // Determine dynamic assigned dashboard (fallback to legacy roleLevel)
   const dashAccess = user.dashboard_access || (
     roleLevel >= 90 ? 'admin' :
+    (roleLower === 'attendance boy' || roleLower === 'attendance') ? 'attendance' :
     roleLevel >= 50 ? 'teacher' :
     roleLevel >= 20 ? 'accountant' : 'student'
   );
 
   if (dashAccess === 'admin') {
     return <AdminDashboard userName={name} />;
+  }
+  if (dashAccess === 'attendance') {
+    return <AttendanceDashboard userId={user.id} userName={name} />;
   }
   if (dashAccess === 'teacher') {
     return <TeacherDashboard userId={user.id} />;
