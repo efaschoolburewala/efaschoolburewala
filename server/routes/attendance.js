@@ -258,7 +258,7 @@ function getSessionMonths(startDateStr, endDateStr) {
     }
     const s = new Date(startDateStr + 'T00:00:00');
     const e = new Date(endDateStr + 'T00:00:00');
-    
+
     const months = [];
     let cur = new Date(s.getFullYear(), s.getMonth(), 1);
     const end = new Date(e.getFullYear(), e.getMonth(), 1);
@@ -412,15 +412,21 @@ router.post('/students/daily', async (req, res) => {
             }
         }
 
+        let yearId = parseUserId(req.body.academic_year_id);
+        if (!yearId) {
+            const targetYear = await getAcademicYearContext(client, null);
+            yearId = targetYear?.id || null;
+        }
+
         await client.query('BEGIN');
         let saved = 0;
         for (const r of records) {
             await client.query(
-                `INSERT INTO student_attendance (student_id, class_id, attendance_date, status, remarks)
-                 VALUES ($1, $2, $3, $4, $5)
+                `INSERT INTO student_attendance (student_id, class_id, attendance_date, status, remarks, academic_year_id)
+                 VALUES ($1, $2, $3, $4, $5, $6)
                  ON CONFLICT (student_id, attendance_date)
-                 DO UPDATE SET status=$4, remarks=$5, class_id=$2`,
-                [r.student_id, class_id, date, r.status, r.remarks || null]
+                 DO UPDATE SET status=$4, remarks=$5, class_id=$2, academic_year_id=COALESCE($6, student_attendance.academic_year_id)`,
+                [r.student_id, class_id, date, r.status, r.remarks || null, yearId]
             );
             saved++;
         }
@@ -530,7 +536,7 @@ router.get('/students/history', async (req, res) => {
 
         // All active students in class
         const students = await pool.query(
-            `SELECT s.student_id, s.first_name, s.last_name, s.roll_no, s.admission_no
+            `SELECT s.student_id, s.first_name, s.last_name, s.father_name, s.roll_no, s.admission_no
              FROM students s WHERE s.class_id = $1 AND s.status = 'Active'
              ORDER BY LOWER(TRIM(COALESCE(s.first_name, ''))) ASC, LOWER(TRIM(COALESCE(s.last_name, ''))) ASC, s.student_id ASC`,
             [class_id]
@@ -763,7 +769,12 @@ router.get('/staff/daily', async (req, res) => {
         const { date, department_id, session_type = 'in', academic_year_id } = req.query;
         if (!date) return res.status(400).json({ error: 'date required' });
 
-        let whereClause = 'WHERE e.status = $2';
+        let whereClause = `WHERE e.status = $2
+            AND (
+                sa.attendance_id IS NOT NULL
+                OR COALESCE(e.record_attendance, TRUE) = TRUE
+                OR (e.attendance_disabled_at IS NOT NULL AND $1::date < e.attendance_disabled_at)
+            )`;
         const params = [date, 'Active'];
         if (department_id) {
             params.push(department_id);
@@ -771,11 +782,12 @@ router.get('/staff/daily', async (req, res) => {
         }
 
         const result = await pool.query(
-            `SELECT e.employee_id, e.first_name, e.last_name, e.designation, e.app_user_id,
+            `SELECT e.employee_id, e.first_name, e.last_name, e.designation, e.status as employee_status, e.app_user_id,
+                    COALESCE(e.record_attendance, TRUE) as record_attendance, e.attendance_disabled_at,
                     d.department_name, d.department_id,
                     sa.attendance_id, sa.status, sa.check_in_time, sa.check_out_time, sa.remarks, sa.attendance_date,
                     sa.in_verified, sa.out_verified, sa.in_verification_mode, sa.out_verification_mode,
-                    sa.is_in_late, sa.is_out_early,
+                    sa.is_in_late, sa.is_out_early, sa.academic_year_id,
                     (SELECT COUNT(*)::int FROM user_webauthn_credentials uwc WHERE uwc.user_id = e.app_user_id) as enrolled_biometrics_count
              FROM employees e
              LEFT JOIN departments d ON e.department_id = d.department_id
@@ -1047,13 +1059,19 @@ router.post('/staff/verify-biometric', async (req, res) => {
 });
 
 // POST /attendance/staff/daily
-// body: { date, records: [{employee_id, status, check_in_time, check_out_time, remarks, in_verified, out_verified}], session_type, user_id }
+// body: { date, records: [{employee_id, status, check_in_time, check_out_time, remarks, in_verified, out_verified}], session_type, user_id, academic_year_id }
 router.post('/staff/daily', async (req, res) => {
     const client = await pool.connect();
     try {
         const { date, records, session_type = 'in', user_id } = req.body;
         if (!date || !records || !Array.isArray(records) || records.length === 0)
             return res.status(400).json({ error: 'date and records[] required' });
+
+        let yearId = parseUserId(req.body.academic_year_id);
+        if (!yearId) {
+            const targetYear = await getAcademicYearContext(client, null);
+            yearId = targetYear?.id || null;
+        }
 
         const markedById = parseUserId(user_id);
 
@@ -1074,32 +1092,38 @@ router.post('/staff/daily', async (req, res) => {
             const empId = parseUserId(r.employee_id);
             if (!empId) continue;
 
-            let status = r.status || 'Present';
+            // Skip marking new attendance for staff whose attendance recording is disabled from attendance_disabled_at onwards
+            const eligRes = await client.query(
+                `SELECT COALESCE(e.record_attendance, TRUE) AS record_attendance,
+                        (e.attendance_disabled_at IS NULL OR $2::date >= e.attendance_disabled_at) AS is_on_or_after_disable,
+                        EXISTS (
+                            SELECT 1 FROM staff_attendance sa_ex
+                            WHERE sa_ex.employee_id = e.employee_id AND sa_ex.attendance_date = $2::date
+                        ) AS has_existing
+                 FROM employees e
+                 WHERE e.employee_id = $1`,
+                [empId, date]
+            );
+            if (eligRes.rows.length > 0) {
+                const { record_attendance, is_on_or_after_disable, has_existing } = eligRes.rows[0];
+                if (!record_attendance && !has_existing && is_on_or_after_disable) {
+                    continue;
+                }
+            }
+
+            let status = r.status || 'Absent';
             let checkIn = r.check_in_time || null;
             let checkOut = r.check_out_time || null;
             const remarks = r.remarks || null;
             const inVerified = r.in_verified === true;
             const outVerified = r.out_verified === true;
 
-            // If session is IN and status is Present/Late, ensure checkIn time is set to actual time if missing
-            if (session_type === 'in' && ['Present', 'Late'].includes(status) && !checkIn) {
-                checkIn = currentTimeStr;
-            }
-
-            // If session is OUT and status is Present, ensure checkOut time is set to actual time if missing
-            if (session_type === 'out' && ['Present'].includes(status) && !checkOut) {
-                checkOut = currentTimeStr;
-            }
-
-            // Calculate is_in_late and is_out_early based on actual recorded times
+            // Only compute isInLate / isOutEarly if explicit check-in/out times were provided
             let isInLate = null;
             if (checkIn) {
                 const checkInMins = timeStringToMinutes(checkIn);
                 const inLimitMins = timeStringToMinutes(settings.staff_in_time) + (settings.staff_grace_minutes || 0);
                 isInLate = checkInMins > inLimitMins;
-                if (isInLate && status === 'Present') {
-                    status = 'Late';
-                }
             }
 
             let isOutEarly = null;
@@ -1112,10 +1136,10 @@ router.post('/staff/daily', async (req, res) => {
             await client.query(
                 `INSERT INTO staff_attendance (
                     employee_id, attendance_date, status, check_in_time, check_out_time, 
-                    remarks, in_verified, out_verified, is_in_late, is_out_early, in_marked_by, updated_at
+                    remarks, in_verified, out_verified, is_in_late, is_out_early, in_marked_by, academic_year_id, updated_at
                 ) VALUES (
                     $1, $2, $3, $4, $5, 
-                    $6, $7, $8, $9, $10, $11, CURRENT_TIMESTAMP
+                    $6, $7, $8, $9, $10, $11, $12, CURRENT_TIMESTAMP
                 )
                 ON CONFLICT (employee_id, attendance_date)
                 DO UPDATE SET 
@@ -1127,8 +1151,9 @@ router.post('/staff/daily', async (req, res) => {
                     out_verified = CASE WHEN $8::boolean = TRUE THEN TRUE ELSE staff_attendance.out_verified END,
                     is_in_late = CASE WHEN $9::boolean IS NOT NULL THEN $9::boolean ELSE staff_attendance.is_in_late END,
                     is_out_early = CASE WHEN $10::boolean IS NOT NULL THEN $10::boolean ELSE staff_attendance.is_out_early END,
+                    academic_year_id = COALESCE($12::int, staff_attendance.academic_year_id),
                     updated_at = CURRENT_TIMESTAMP`,
-                [empId, date, status, checkIn, checkOut, remarks, inVerified, outVerified, isInLate, isOutEarly, markedById]
+                [empId, date, status, checkIn, checkOut, remarks, inVerified, outVerified, isInLate, isOutEarly, markedById, yearId]
             );
             saved++;
         }
@@ -1169,12 +1194,21 @@ router.get('/staff/history', async (req, res) => {
 
         if (!targetMonth || !targetYearNum) return res.status(400).json({ error: 'month and year required' });
 
-        let empWhere = `WHERE e.status = 'Active'`;
-        const empParams = [];
-        if (department_id) { empParams.push(department_id); empWhere += ` AND e.department_id = $1`; }
+        let empWhere = `WHERE (
+            (e.status = 'Active' AND COALESCE(e.record_attendance, TRUE) = TRUE)
+            OR EXISTS (
+                SELECT 1 FROM staff_attendance sa2
+                WHERE sa2.employee_id = e.employee_id
+                  AND EXTRACT(MONTH FROM sa2.attendance_date) = $1
+                  AND EXTRACT(YEAR FROM sa2.attendance_date) = $2
+            )
+        )`;
+        const empParams = [targetMonth, targetYearNum];
+        if (department_id) { empParams.push(department_id); empWhere += ` AND e.department_id = $3`; }
 
         const employees = await pool.query(
             `SELECT e.employee_id, e.first_name, e.last_name, e.designation,
+                    COALESCE(e.record_attendance, TRUE) as record_attendance, e.attendance_disabled_at,
                     d.department_name, d.department_id
              FROM employees e LEFT JOIN departments d ON e.department_id = d.department_id
              ${empWhere}
