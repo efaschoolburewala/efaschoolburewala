@@ -3365,6 +3365,24 @@ export default function CollectFeePage() {
                                                                                     {item.is_waived ? ' • Waived off' : ''}
                                                                                     {item.note ? ` · ${item.note}` : ''}
                                                                                 </span>
+                                                                                {item.class_collected_amount && item.class_collected_amount > 0 ? (
+                                                                                    <div className="mt-1.5 p-2 rounded-2 border border-warning-subtle bg-warning-subtle text-dark" style={{ fontSize: '0.74rem', maxWidth: '100%' }}>
+                                                                                        <div className="d-flex align-items-center gap-1 fw-bold text-warning-emphasis">
+                                                                                            <i className="bi bi-mortarboard-fill text-warning"></i>
+                                                                                            <span>Collected in Class (PKR {item.class_collected_amount.toLocaleString('en-PK')} deducted):</span>
+                                                                                        </div>
+                                                                                        {item.class_collected_students && item.class_collected_students.length > 0 && (
+                                                                                            <div className="d-flex flex-wrap gap-1 mt-1">
+                                                                                                {item.class_collected_students.map((st: any, sIdx: number) => (
+                                                                                                    <span key={sIdx} className="badge bg-white text-dark border border-warning-subtle py-1 px-1.5 fw-semibold" style={{ fontSize: '0.68rem' }}>
+                                                                                                        <i className="bi bi-person-check text-success me-1"></i>
+                                                                                                        {st.name} {st.class_name ? `(${st.class_name})` : ''} PKR {st.amount.toLocaleString('en-PK')}
+                                                                                                    </span>
+                                                                                                ))}
+                                                                                            </div>
+                                                                                        )}
+                                                                                    </div>
+                                                                                ) : null}
                                                                             </div>
                                                                             <div className="d-flex align-items-center gap-2 flex-wrap ms-auto">
                                                                                 {isLateFine && (
