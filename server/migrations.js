@@ -377,10 +377,18 @@ async function runEssentialMigrations() {
 
             -- Fees & Exam Collections Academic Year Migration
             ALTER TABLE exam_fee_collections ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
+            ALTER TABLE exam_fee_collections ADD COLUMN IF NOT EXISTS collection_source VARCHAR(20) DEFAULT 'Class';
+            ALTER TABLE exam_fee_collections ADD COLUMN IF NOT EXISTS month INTEGER;
+            ALTER TABLE exam_fee_collections ADD COLUMN IF NOT EXISTS year INTEGER;
+            ALTER TABLE exam_fee_collections ADD COLUMN IF NOT EXISTS fee_slip_id INTEGER REFERENCES monthly_fee_slips(slip_id) ON DELETE SET NULL;
             CREATE INDEX IF NOT EXISTS idx_efc_academic_year ON exam_fee_collections(academic_year_id);
+            CREATE INDEX IF NOT EXISTS idx_efc_student_month_year ON exam_fee_collections(student_id, month, year);
+            CREATE INDEX IF NOT EXISTS idx_efc_source ON exam_fee_collections(collection_source);
             UPDATE exam_fee_collections SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1) WHERE academic_year_id IS NULL;
 
             ALTER TABLE monthly_fee_slips ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
+            ALTER TABLE monthly_fee_slips ADD COLUMN IF NOT EXISTS class_exam_deducted NUMERIC(10,2) DEFAULT 0;
+            ALTER TABLE slip_line_items ADD COLUMN IF NOT EXISTS class_exam_deducted NUMERIC(10,2) DEFAULT 0;
             CREATE INDEX IF NOT EXISTS idx_mfs_academic_year ON monthly_fee_slips(academic_year_id);
             UPDATE monthly_fee_slips SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1) WHERE academic_year_id IS NULL;
 
@@ -499,7 +507,7 @@ async function runEssentialMigrations() {
             WHERE role_level >= 80 OR LOWER(role_name) LIKE '%admin%' OR LOWER(role_name) LIKE '%principal%'
             ON CONFLICT (role_id, module_name) DO NOTHING;
 
-            -- 10. Staff Attendance Enhanced Biometrics & In/Out Columns
+            -- 10. Staff Attendance Enhanced Biometrics & In/Out Columns & Academic Year Migration
             ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_verified BOOLEAN DEFAULT FALSE;
             ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS out_verified BOOLEAN DEFAULT FALSE;
             ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_verification_mode VARCHAR(50);
@@ -509,6 +517,45 @@ async function runEssentialMigrations() {
             ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS in_marked_by INTEGER REFERENCES app_users(id);
             ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS out_marked_by INTEGER REFERENCES app_users(id);
             ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP;
+            ALTER TABLE staff_attendance ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
+            CREATE INDEX IF NOT EXISTS idx_staff_att_academic_year ON staff_attendance(academic_year_id);
+            UPDATE staff_attendance SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1) WHERE academic_year_id IS NULL;
+
+            ALTER TABLE student_attendance ADD COLUMN IF NOT EXISTS academic_year_id INTEGER REFERENCES academic_years(id) ON DELETE SET NULL;
+            CREATE INDEX IF NOT EXISTS idx_student_att_academic_year ON student_attendance(academic_year_id);
+            UPDATE student_attendance SET academic_year_id = (SELECT id FROM academic_years WHERE is_active = TRUE ORDER BY id DESC LIMIT 1) WHERE academic_year_id IS NULL;
+
+            ALTER TABLE attendance_settings
+                ADD COLUMN IF NOT EXISTS qr_auto_attendance BOOLEAN DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS qr_allow_gun BOOLEAN DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS qr_allow_camera BOOLEAN DEFAULT TRUE,
+                ADD COLUMN IF NOT EXISTS qr_camera_facing VARCHAR(20) DEFAULT 'environment';
+
+            ALTER TABLE student_attendance
+                ADD COLUMN IF NOT EXISTS mark_source VARCHAR(20) DEFAULT 'manual',
+                ADD COLUMN IF NOT EXISTS scanner_type VARCHAR(20),
+                ADD COLUMN IF NOT EXISTS latitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS longitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS location_accuracy NUMERIC(10,2),
+                ADD COLUMN IF NOT EXISTS location_label TEXT,
+                ADD COLUMN IF NOT EXISTS marked_at TIMESTAMP;
+
+            ALTER TABLE staff_attendance
+                ADD COLUMN IF NOT EXISTS mark_source VARCHAR(20) DEFAULT 'manual',
+                ADD COLUMN IF NOT EXISTS scanner_type VARCHAR(20),
+                ADD COLUMN IF NOT EXISTS in_latitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS in_longitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS in_location_label TEXT,
+                ADD COLUMN IF NOT EXISTS out_latitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS out_longitude NUMERIC(10,7),
+                ADD COLUMN IF NOT EXISTS out_location_label TEXT;
+
+            INSERT INTO role_permissions (role_id, module_name, can_read, can_write, can_delete)
+            SELECT role_id, 'attendance.scan', bool_or(can_read), bool_or(can_write), bool_or(can_delete)
+            FROM role_permissions
+            WHERE module_name IN ('attendance.students', 'attendance.staff', 'attendance')
+            GROUP BY role_id
+            ON CONFLICT (role_id, module_name) DO NOTHING;
         `);
 
         // 11. Family Fee & Sibling Monthly Fee Auto-Sync Migration
@@ -595,7 +642,8 @@ async function runEssentialMigrations() {
                     VALUES
                         ($1, 'dashboard', TRUE, FALSE, FALSE),
                         ($1, 'attendance.students', TRUE, TRUE, FALSE),
-                        ($1, 'attendance.staff', TRUE, TRUE, FALSE)
+                        ($1, 'attendance.staff', TRUE, TRUE, FALSE),
+                        ($1, 'attendance.scan', TRUE, TRUE, FALSE)
                     ON CONFLICT (role_id, module_name) DO NOTHING
                 `, [attRoleId]);
             }
