@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
         registerPlugin(NativeBiometric.class);
+        registerPlugin(SchoolPrintPlugin.class);
         super.onCreate(savedInstanceState);
 
         // Prevent Android WebView from holding stale cached JS when loading remote origin
