@@ -838,7 +838,8 @@ function AuthRedirect() {
   const pathname = usePathname() || '/';
 
   useEffect(() => {
-    if (!isLoading && !isLoggedIn && pathname !== '/login') {
+    const publicPath = pathname === '/login' || pathname.startsWith('/id-cards/scan/');
+    if (!isLoading && !isLoggedIn && !publicPath) {
       router.replace('/login');
     }
   }, [isLoading, isLoggedIn, pathname, router]);
@@ -857,7 +858,10 @@ export default function ClientLayout({ children }: { children: React.ReactNode }
     logo_url: '',
     tagline: 'School Management System'
   });
-  const [showSplash, setShowSplash] = useState(true);
+  const [showSplash, setShowSplash] = useState(() => {
+    if (typeof window !== 'undefined' && window.location.pathname.startsWith('/id-cards/scan/')) return false;
+    return true;
+  });
   const [splashFading, setSplashFading] = useState(false);
 
   // Splash screen timer (2.3 seconds)
