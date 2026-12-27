@@ -146,6 +146,14 @@ const PAGE_TREE: Record<string, ModuleDef> = {
             { key: 'attendance.settings', label: 'Attendance Settings', icon: 'bi-gear-fill', desc: 'Configure staff timings, biometric modes, holidays & coordinator assignments' },
         ],
     },
+    announcements: {
+        label: 'Announcements', icon: 'bi-megaphone-fill', color: '#0284c7',
+        pages: [
+            { key: 'announcements.list', label: 'Announcement Board', icon: 'bi-card-list', desc: 'View, filter and manage announcements' },
+            { key: 'announcements.create', label: 'Create Announcement', icon: 'bi-plus-circle', desc: 'Compose and send role/class targeted announcements' },
+            { key: 'announcements.manage', label: 'Manage All', icon: 'bi-shield-check', desc: 'Edit or cancel school-wide announcements created by others' },
+        ],
+    },
     reports: {
         label: 'Reports', icon: 'bi-bar-chart-fill', color: '#64748b',
         pages: [
