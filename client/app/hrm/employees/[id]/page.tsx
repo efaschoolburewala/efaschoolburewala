@@ -2,6 +2,8 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
+import { notify } from '@/app/utils/notify';
+import { SharedFilesPanel } from '@/components/planning/SharedFilesPanel';
 
 export default function EmployeeProfile() {
     const { id } = useParams();
@@ -36,13 +38,21 @@ export default function EmployeeProfile() {
 
     useEffect(() => { fetchEmployee(); }, [id]);
 
+    useEffect(() => {
+        if (typeof window === 'undefined') return;
+        const t = new URLSearchParams(window.location.search).get('tab');
+        if (t) setActiveTab(t);
+    }, [id]);
+
     const fetchEmployee = async () => {
         try {
-            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://efaschoolburewala.onrender.com"}/hrm/employees/${id}`);
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://efaschoolburewala.onrender.com"}/hrm/employees/${id}`, {
+                cache: 'no-store'
+            });
             if (res.ok) {
                 setEmployee(await res.json());
             } else {
-                alert('Employee not found');
+                notify.error('Employee not found');
                 router.push('/hrm/employees');
             }
         } catch (err) { console.error(err); }
@@ -50,17 +60,30 @@ export default function EmployeeProfile() {
     };
 
     const toggleStatus = async () => {
-        const newStatus = employee.status === 'Active' ? 'Inactive' : 'Active';
-        if (!confirm(`Mark this employee as ${newStatus}?`)) return;
+        if (!employee) return;
+        const isCurrentActive = (employee.status || '').trim().toLowerCase() === 'active';
+        const newStatus = isCurrentActive ? 'Inactive' : 'Active';
+        const confirmMsg = isCurrentActive
+            ? `Are you sure you want to DEACTIVATE this employee?\nThey will be marked as Inactive/Resigned.`
+            : `Are you sure you want to RE-ACTIVATE this employee?\nThey will be marked as Active/Joined.`;
+        if (!confirm(confirmMsg)) return;
+
         try {
             const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://efaschoolburewala.onrender.com"}/hrm/employees/${id}/status`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ status: newStatus }),
             });
-            if (res.ok) fetchEmployee();
-            else alert('Failed to update status');
-        } catch { alert('Error updating status'); }
+            if (res.ok) {
+                setEmployee((prev: any) => prev ? ({ ...prev, status: newStatus }) : prev);
+                notify.success(`Employee status changed to ${newStatus} successfully!`);
+                fetchEmployee();
+            } else {
+                notify.error('Failed to update employee status');
+            }
+        } catch {
+            notify.error('Error updating status');
+        }
     };
 
     const toggleAttendance = async () => {
@@ -73,7 +96,7 @@ export default function EmployeeProfile() {
         if (!confirm(confirmMsg)) return;
 
         try {
-            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://shaheenschool.onrender.com"}/hrm/employees/${id}/attendance-toggle`, {
+            const res = await fetch(`${process.env.NEXT_PUBLIC_API_URL || "https://efaschoolburewala.onrender.com"}/hrm/employees/${id}/attendance-toggle`, {
                 method: 'PATCH',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ record_attendance: nextValue }),
@@ -161,24 +184,66 @@ export default function EmployeeProfile() {
                                     style={{ width: '130px', height: '130px', fontSize: '2.8rem', background: 'var(--primary-dark)' }}>
                                     {initials}
                                 </div>
-                                <span className="position-absolute bottom-0 end-0 border border-3 border-white rounded-circle"
-                                    style={{ width: '22px', height: '22px', background: employee.status === 'Active' ? '#198754' : '#6c757d' }}></span>
+                                <span className="position-absolute bottom-0 end-0 border border-3 border-white rounded-circle shadow-sm"
+                                    style={{ width: '22px', height: '22px', background: (employee.status || '').trim().toLowerCase() === 'active' ? '#198754' : '#dc3545' }}
+                                    title={(employee.status || '').trim().toLowerCase() === 'active' ? 'Active Employee' : 'Inactive / Resigned Employee'}></span>
                             </div>
 
                             {/* Name / role */}
                             <div className="mb-5 text-white animate__animated animate__fadeInUp">
                                 <h1 className="fw-bold mb-1 fs-3">{employee.first_name} {employee.last_name}</h1>
-                                <div className="d-flex flex-wrap gap-2 align-items-center" style={{ opacity: 0.85 }}>
-                                    <span className="badge bg-white bg-opacity-20 border border-white border-opacity-25">
-                                        <i className="bi bi-briefcase me-1"></i>{employee.designation || 'Employee'}
+                                <div className="d-flex flex-wrap gap-2 align-items-center mt-2">
+                                    <span
+                                        className="badge d-inline-flex align-items-center"
+                                        style={{
+                                            backgroundColor: 'rgba(255, 255, 255, 0.22)',
+                                            color: '#ffffff',
+                                            border: '1px solid rgba(255, 255, 255, 0.4)',
+                                            backdropFilter: 'blur(8px)',
+                                            WebkitBackdropFilter: 'blur(8px)',
+                                            fontSize: '0.85rem',
+                                            fontWeight: 600,
+                                            padding: '0.45rem 0.85rem',
+                                            borderRadius: '8px',
+                                            textShadow: '0 1px 2px rgba(0,0,0,0.35)'
+                                        }}
+                                    >
+                                        <i className="bi bi-briefcase-fill me-1.5" style={{ color: '#fde047' }}></i>
+                                        <span>{employee.designation || 'Employee'}</span>
                                     </span>
                                     {employee.department_name && (
-                                        <span className="badge bg-white bg-opacity-20 border border-white border-opacity-25">
-                                            <i className="bi bi-diagram-3 me-1"></i>{employee.department_name}
+                                        <span
+                                            className="badge d-inline-flex align-items-center"
+                                            style={{
+                                                backgroundColor: 'rgba(255, 255, 255, 0.22)',
+                                                color: '#ffffff',
+                                                border: '1px solid rgba(255, 255, 255, 0.4)',
+                                                backdropFilter: 'blur(8px)',
+                                                WebkitBackdropFilter: 'blur(8px)',
+                                                fontSize: '0.85rem',
+                                                fontWeight: 600,
+                                                padding: '0.45rem 0.85rem',
+                                                borderRadius: '8px',
+                                                textShadow: '0 1px 2px rgba(0,0,0,0.35)'
+                                            }}
+                                        >
+                                            <i className="bi bi-diagram-3-fill me-1.5" style={{ color: '#67e8f9' }}></i>
+                                            <span>{employee.department_name}</span>
                                         </span>
                                     )}
-                                    <span className={`badge ${employee.status === 'Active' ? 'bg-success' : 'bg-secondary'}`}>
-                                        {employee.status}
+                                    <span
+                                        className={`badge d-inline-flex align-items-center ${(employee.status || '').trim().toLowerCase() === 'active' ? 'bg-success' : 'bg-danger'} text-white shadow-sm`}
+                                        style={{
+                                            fontSize: '0.85rem',
+                                            fontWeight: 600,
+                                            padding: '0.45rem 0.85rem',
+                                            borderRadius: '8px',
+                                            border: '1px solid rgba(255, 255, 255, 0.35)',
+                                            textShadow: '0 1px 2px rgba(0,0,0,0.25)'
+                                        }}
+                                    >
+                                        <i className={`bi ${(employee.status || '').trim().toLowerCase() === 'active' ? 'bi-check-circle-fill' : 'bi-slash-circle-fill'} me-1.5`}></i>
+                                        <span>{(employee.status || '').trim().toLowerCase() === 'active' ? 'Active' : 'Inactive'}</span>
                                     </span>
                                     {employee.record_attendance === false && (
                                         <span
@@ -250,9 +315,12 @@ export default function EmployeeProfile() {
                                         onClick={() => router.push(`/hrm/employees`)}>
                                         <i className="bi bi-pencil-square me-2"></i>Edit Profile
                                     </button>
-                                    <button className={`btn btn-outline-${employee.status === 'Active' ? 'danger' : 'success'}`} onClick={toggleStatus}>
-                                        <i className={`bi bi-${employee.status === 'Active' ? 'slash-circle' : 'check-circle'} me-2`}></i>
-                                        {employee.status === 'Active' ? 'Deactivate / Resign' : 'Re-Activate / Join'}
+                                    <button
+                                        className={`btn ${(employee.status || '').trim().toLowerCase() === 'active' ? 'btn-outline-danger' : 'btn-outline-success'} fw-medium`}
+                                        onClick={toggleStatus}
+                                    >
+                                        <i className={`bi ${(employee.status || '').trim().toLowerCase() === 'active' ? 'bi-slash-circle' : 'bi-check-circle'} me-2`}></i>
+                                        {(employee.status || '').trim().toLowerCase() === 'active' ? 'Deactivate / Resign' : 'Re-Activate / Join'}
                                     </button>
                                     {hasPermission('hrm', 'write') && (
                                         <button
@@ -290,6 +358,7 @@ export default function EmployeeProfile() {
                                 <ul className="nav nav-tabs nav-fill" role="tablist">
                                     {[
                                         { key: 'overview', icon: 'bi-person-lines-fill', label: 'Overview' },
+                                        { key: 'documents', icon: 'bi-folder2-open', label: 'Documents' },
                                         { key: 'attendance', icon: 'bi-calendar-check', label: 'Attendance' },
                                     ].map(tab => (
                                         <li className="nav-item" key={tab.key}>
@@ -389,6 +458,13 @@ export default function EmployeeProfile() {
                                     </div>
                                 )}
 
+                                {activeTab === 'documents' && (
+                                    <div className="animate__animated animate__fadeIn">
+                                        <h5 className="fw-bold mb-4 text-dark border-start border-4 border-primary ps-3">Shared files</h5>
+                                        <SharedFilesPanel variant="page" employeeId={id as string} />
+                                    </div>
+                                )}
+
                                 {/* ── ATTENDANCE TAB ────────────────────── */}
                                 {activeTab === 'attendance' && (
                                     <div className="animate__animated animate__fadeIn">
@@ -425,17 +501,16 @@ export default function EmployeeProfile() {
                                         <div className="row g-2 mb-4">
                                             {[
                                                 { l: 'Present', v: attStats.present, c: '#198754' },
-                                                { l: 'Late Entries', v: attStats.late_in ?? attStats.late, c: '#fd7e14' },
-                                                { l: 'Early Exits', v: attStats.early_out ?? 0, c: '#f97316' },
                                                 { l: 'Absent', v: attStats.absent, c: '#dc3545' },
+                                                { l: 'Late', v: attStats.late, c: '#fd7e14' },
                                                 { l: 'Leave', v: attStats.leave, c: '#0d6efd' },
-                                                { l: 'Total Days', v: attStats.total, c: '#6c757d' },
+                                                { l: 'Total', v: attStats.total, c: '#6c757d' },
                                             ].map(s => (
-                                                <div className="col-6 col-md" key={s.l}>
-                                                    <div className="card border-0 shadow-sm text-center py-2.5 rounded-3 bg-white"
-                                                        style={{ borderTop: `3.5px solid ${s.c}` }}>
-                                                        <div style={{ fontSize: '1.35rem', fontWeight: 700, color: s.c }}>{s.v ?? 0}</div>
-                                                        <div style={{ fontSize: '0.72rem', color: '#6c757d', textTransform: 'uppercase', fontWeight: 600 }}>{s.l}</div>
+                                                <div className="col" key={s.l}>
+                                                    <div className="card border-0 shadow-sm text-center py-2 rounded-3"
+                                                        style={{ borderTop: `3px solid ${s.c}` }}>
+                                                        <div style={{ fontSize: '1.4rem', fontWeight: 700, color: s.c }}>{s.v ?? 0}</div>
+                                                        <div style={{ fontSize: '0.75rem', color: '#6c757d' }}>{s.l}</div>
                                                     </div>
                                                 </div>
                                             ))}
@@ -446,77 +521,42 @@ export default function EmployeeProfile() {
                                             <div className="mb-3">
                                                 <div className="progress" style={{ height: 8, borderRadius: 8 }}>
                                                     <div className="progress-bar bg-success"
-                                                        style={{ width: `${Math.round(((attStats.present + (attStats.late_in || 0)) / attStats.total) * 100)}%`, borderRadius: 8 }} />
+                                                        style={{ width: `${Math.round(((attStats.present + attStats.late) / attStats.total) * 100)}%`, borderRadius: 8 }} />
                                                 </div>
                                                 <div className="small text-muted mt-1 text-end">
-                                                    Punctuality Rate: {Math.round(((attStats.present + (attStats.late_in || 0)) / attStats.total) * 100)}%
+                                                    Attendance: {Math.round(((attStats.present + attStats.late) / attStats.total) * 100)}%
                                                 </div>
                                             </div>
                                         )}
 
                                         {attRecords.length > 0 ? (
-                                            <div className="bg-white rounded-4 shadow-sm overflow-hidden">
+                                            <div className="bg-white rounded-4 shadow-sm">
                                                 <div className="table-responsive">
                                                     <table className="table table-hover table-sm align-middle mb-0">
                                                         <thead style={{ background: 'var(--primary-dark)', color: '#fff' }}>
                                                             <tr>
-                                                                <th className="ps-3 py-2.5">#</th>
-                                                                <th className="py-2.5">Date</th>
-                                                                <th className="py-2.5">Day</th>
-                                                                <th className="py-2.5">Status</th>
-                                                                <th className="py-2.5">IN Time (Arrival)</th>
-                                                                <th className="py-2.5">OUT Time (Departure)</th>
-                                                                <th className="py-2.5">Verification</th>
-                                                                <th className="py-2.5 pe-3">Remarks</th>
+                                                                <th className="ps-3">#</th><th>Date</th><th>Day</th><th>Status</th>
+                                                                <th>Check In</th><th>Check Out</th><th>Remarks</th>
                                                             </tr>
                                                         </thead>
                                                         <tbody>
                                                             {attRecords.map((r: any, i: number) => {
-                                                                const d = new Date(r.attendance_date + 'T00:00:00');
+                                                                const d = new Date(r.attendance_date);
                                                                 const clr: Record<string, string> = { Present: '#198754', Absent: '#dc3545', Late: '#fd7e14', Leave: '#0d6efd' };
                                                                 return (
-                                                                    <tr key={r.attendance_id || i}>
+                                                                    <tr key={r.attendance_id}>
                                                                         <td className="ps-3 text-muted small">{i + 1}</td>
-                                                                        <td className="fw-medium small">{d.toLocaleDateString('en-PK', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
+                                                                        <td className="fw-medium">{d.toLocaleDateString('en-PK', { day: '2-digit', month: 'short', year: 'numeric' })}</td>
                                                                         <td className="text-muted small">{d.toLocaleDateString('en-PK', { weekday: 'short' })}</td>
                                                                         <td>
-                                                                            <span className="badge rounded-pill px-2.5 py-1"
-                                                                                style={{ background: (clr[r.status] || '#6c757d') + '20', color: clr[r.status] || '#6c757d', border: `1px solid ${clr[r.status] || '#6c757d'}44`, fontWeight: 700, fontSize: '0.72rem' }}>
+                                                                            <span className="badge rounded-pill px-3"
+                                                                                style={{ background: (clr[r.status] || '#6c757d') + '20', color: clr[r.status] || '#6c757d', border: `1px solid ${clr[r.status] || '#6c757d'}`, fontWeight: 700 }}>
                                                                                 {r.status}
                                                                             </span>
                                                                         </td>
-                                                                        <td className="small">
-                                                                            {r.check_in_time ? (
-                                                                                <span className="fw-bold font-monospace">
-                                                                                    <i className="bi bi-box-arrow-in-right text-success me-1" />
-                                                                                    {r.check_in_time.substring(0, 5)}
-                                                                                    {r.is_in_late && (
-                                                                                        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning ms-1" style={{ fontSize: '0.62rem' }}>Late</span>
-                                                                                    )}
-                                                                                </span>
-                                                                            ) : '—'}
-                                                                        </td>
-                                                                        <td className="small">
-                                                                            {r.check_out_time ? (
-                                                                                <span className="fw-bold font-monospace">
-                                                                                    <i className="bi bi-box-arrow-right text-primary me-1" />
-                                                                                    {r.check_out_time.substring(0, 5)}
-                                                                                    {r.is_out_early && (
-                                                                                        <span className="badge bg-warning-subtle text-warning-emphasis border border-warning ms-1" style={{ fontSize: '0.62rem' }}>Early</span>
-                                                                                    )}
-                                                                                </span>
-                                                                            ) : '—'}
-                                                                        </td>
-                                                                        <td>
-                                                                            {r.in_verified || r.out_verified ? (
-                                                                                <span className="badge bg-success-subtle text-success border border-success-subtle" style={{ fontSize: '0.68rem' }}>
-                                                                                    <i className="bi bi-shield-check me-0.5" />Biometric
-                                                                                </span>
-                                                                            ) : (
-                                                                                <span className="text-muted small" style={{ fontSize: '0.72rem' }}>Standard</span>
-                                                                            )}
-                                                                        </td>
-                                                                        <td className="text-muted small pe-3">{r.remarks || '—'}</td>
+                                                                        <td className="small">{r.check_in_time ? r.check_in_time.substring(0, 5) : '—'}</td>
+                                                                        <td className="small">{r.check_out_time ? r.check_out_time.substring(0, 5) : '—'}</td>
+                                                                        <td className="text-muted small">{r.remarks || '—'}</td>
                                                                     </tr>
                                                                 );
                                                             })}
