@@ -106,7 +106,10 @@ export default function StaffAttendancePage() {
 
     const { hasPermission, user } = useAuth();
     const isAdmin = (user?.role_level || 0) >= 90;
-    const canEditLocked = isAdmin || hasPermission('attendance.edit_locked', 'write') || (user?.role_level || 0) >= 70;
+    const roleNameLower = (user?.role_name || '').trim().toLowerCase();
+    const canEditLocked =
+        (user?.role_level || 0) >= 95 ||
+        ['administrator', 'administrative', 'admin', 'principal'].includes(roleNameLower);
     const canMarkAdvance = isAdmin || hasPermission('attendance.mark_advance', 'write');
 
     const API = (process.env.NEXT_PUBLIC_API_URL || "https://efaschoolburewala.onrender.com").replace(/\/+$/, '').replace(/\/api$/, '');
@@ -209,10 +212,10 @@ export default function StaffAttendancePage() {
         loadAttendance();
     }, [loadAttendance]);
 
-    // Toggle Lock for a single row (Admin Override)
+    // Toggle Lock for a single row (Administrator / Principal Override)
     const toggleLock = (id: number) => {
         if (!canEditLocked && lockedIds.has(id)) {
-            notify.warning('Only administrators & supervisors can unlock verified records.');
+            notify.warning('Attendance is locked. Only Administrator or Principal can unlock it.');
             return;
         }
         setLockedIds(prev => {
@@ -226,6 +229,15 @@ export default function StaffAttendancePage() {
             }
             return next;
         });
+    };
+
+    const unlockAllForEdit = () => {
+        if (!canEditLocked) {
+            notify.warning('Only Administrator or Principal can unlock saved attendance.');
+            return;
+        }
+        setLockedIds(new Set());
+        notify.info('Attendance unlocked for editing.');
     };
 
     // Mark all UNLOCKED rows with a status
@@ -542,6 +554,7 @@ export default function StaffAttendancePage() {
     const verifiedCount = staff.filter(e => sessionType === 'in' ? e.in_verified : e.out_verified).length;
     const pct = total ? Math.round((verifiedCount / total) * 100) : 0;
     const unlockedCount = staff.filter(e => !lockedIds.has(e.employee_id)).length;
+    const isAllLocked = total > 0 && unlockedCount === 0;
 
     const fmtDate = (d: string) => new Date(d + 'T00:00:00').toLocaleDateString('en-PK', {
         weekday: 'long',
@@ -1049,11 +1062,11 @@ export default function StaffAttendancePage() {
                                                     <td className="text-center pe-3">
                                                         <button
                                                             onClick={() => !holidayInfo?.is_holiday && toggleLock(e.employee_id)}
-                                                            disabled={holidayInfo?.is_holiday}
-                                                            title={holidayInfo?.is_holiday ? 'Holiday Locked' : isLocked ? 'Locked (Click to unlock)' : 'Unlocked'}
+                                                            disabled={Boolean(holidayInfo?.is_holiday) || (isLocked && !canEditLocked)}
+                                                            title={holidayInfo?.is_holiday ? 'Holiday Locked' : isLocked ? (canEditLocked ? 'Locked (Click to unlock)' : 'Locked (Only Administrator/Principal can unlock)') : 'Unlocked (Click to lock)'}
                                                             className={`btn btn-sm d-inline-flex align-items-center justify-content-center rounded-3 ${isLocked ? 'btn-success text-white' : 'btn-light border text-muted'
                                                                 }`}
-                                                            style={{ width: 32, height: 32, padding: 0 }}
+                                                            style={{ width: 32, height: 32, padding: 0, cursor: (holidayInfo?.is_holiday || (isLocked && !canEditLocked)) ? 'not-allowed' : 'pointer', opacity: (isLocked && !canEditLocked) ? 0.72 : 1 }}
                                                         >
                                                             <i className={`bi ${isLocked ? 'bi-lock-fill' : 'bi-unlock'}`} />
                                                         </button>
@@ -1086,23 +1099,40 @@ export default function StaffAttendancePage() {
                             </div>
 
                             {hasPermission('attendance', 'write') && (
-                                <button
-                                    className="btn fw-bold px-4 rounded-3 shadow-sm"
-                                    onClick={saveAttendance}
-                                    disabled={saving || holidayInfo?.is_holiday}
-                                    style={{
-                                        background: 'var(--accent-orange)',
-                                        color: '#fff',
-                                        border: 'none',
-                                        height: 42
-                                    }}
-                                >
-                                    {saving ? (
-                                        <><span className="spinner-border spinner-border-sm me-2" />Saving...</>
-                                    ) : (
-                                        <><i className="bi bi-save2-fill me-2" />Save {sessionType.toUpperCase()} Attendance</>
+                                <div className="d-flex align-items-center gap-2">
+                                    {canEditLocked && isAllLocked && !holidayInfo?.is_holiday && (
+                                        <button
+                                            type="button"
+                                            className="btn btn-outline-warning fw-bold px-3 rounded-3"
+                                            onClick={unlockAllForEdit}
+                                            disabled={saving}
+                                        >
+                                            <i className="bi bi-unlock-fill me-1.5" />Unlock to Edit
+                                        </button>
                                     )}
-                                </button>
+                                    <button
+                                        className="btn fw-bold px-4 rounded-3 shadow-sm"
+                                        onClick={saveAttendance}
+                                        disabled={saving || isAllLocked || Boolean(holidayInfo?.is_holiday)}
+                                        style={{
+                                            background: (holidayInfo?.is_holiday || isAllLocked || saving) ? '#adb5bd' : 'var(--accent-orange)',
+                                            color: '#fff',
+                                            border: 'none',
+                                            height: 42,
+                                            cursor: (holidayInfo?.is_holiday || isAllLocked || saving) ? 'not-allowed' : 'pointer'
+                                        }}
+                                    >
+                                        {saving ? (
+                                            <><span className="spinner-border spinner-border-sm me-2" />Saving...</>
+                                        ) : holidayInfo?.is_holiday ? (
+                                            <><i className="bi bi-calendar-check-fill me-2" />Holiday Exempt</>
+                                        ) : isAllLocked ? (
+                                            <><i className="bi bi-lock-fill me-2" />Locked</>
+                                        ) : (
+                                            <><i className="bi bi-save2-fill me-2" />Save {sessionType.toUpperCase()} Attendance</>
+                                        )}
+                                    </button>
+                                </div>
                             )}
                         </div>
                     </div>
