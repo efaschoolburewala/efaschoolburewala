@@ -5,7 +5,7 @@ import { useParams } from 'next/navigation';
 import { useAuth } from '@/contexts/AuthContext';
 import { AnnouncementForm } from '@/components/announcements/AnnouncementForm';
 
-const API = process.env.NEXT_PUBLIC_API_URL || 'https://shaheenschool.onrender.com';
+const API = process.env.NEXT_PUBLIC_API_URL || 'https://efaschoolburewala.onrender.com';
 
 export default function EditAnnouncementPage() {
     const params = useParams();

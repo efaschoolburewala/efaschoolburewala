@@ -237,7 +237,7 @@ export default function StaffAttendancePage() {
             return;
         }
         setLockedIds(new Set());
-        notify.info('Attendance unlocked for editing.');
+        notify.warning('Attendance unlocked for editing.');
     };
 
     // Mark all UNLOCKED rows with a status
